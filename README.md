@@ -1,4 +1,4 @@
-# CART3R.TRADER — MVP
+# CART3R.TRADER — MVP (Build 003)
 
 A personal browser-based trading research terminal. This first build is **paper-trading only** and uses deterministic simulated candles. It does not connect to a broker or place real orders.
 
@@ -53,3 +53,23 @@ Before connecting a provider, check its current API terms, exchange coverage, re
 
 ## Production hardening before real use
 Add persistent storage, authentication, encrypted secrets, structured logs, tests, provider outage handling, timestamp/timezone normalization, corporate-action handling for equities, spread-aware FX pricing, exchange-specific crypto symbols, and independent strategy validation. Do not add live order execution without a separate, explicit design and safety review.
+
+
+## Build 003 order-ticket fix
+- Replaced the mobile Side dropdown with explicit BUY and SELL buttons.
+- BUY is selected by default and the browser sends the selected side directly.
+- Paper orders and portfolio marks now use the same deterministic reference-price calculation.
+- Error messages distinguish insufficient cash on BUY from insufficient units on SELL.
+- Fractional quantities remain supported.
+
+
+## Build 003 — Futures markets
+Added simulated futures watchlists and paper-order support:
+- Nasdaq-100: MNQ Micro E-mini and NQ E-mini
+- S&P 500: MES Micro E-mini and ES E-mini
+- Gold: MGC Micro Gold and GC Gold
+- Silver: SIL Micro Silver and SI Silver
+
+Futures paper tickets use whole contracts, contract multipliers, simulated margin reservation, long/short positions, and marked-to-market unrealized P/L. The futures backtest is a simplified one-contract illustration on generated prices.
+
+**Important:** All futures prices are generated demonstration data. Contract multipliers are provided for educational sizing calculations; simulated margin figures are placeholders and are not current exchange or broker requirements. No live market feed, rollover calendar, commissions, exchange fees, broker margin, liquidation logic, or broker order routing is connected. Verify current contract specifications and margin with your broker before using any real account.
