@@ -17,11 +17,26 @@ WATCHLISTS = {
     "stocks": ["AAPL", "MSFT", "NVDA", "TSLA", "SPY"],
     "crypto": ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD"],
     "forex": ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+    "futures": ["MNQ", "NQ", "MES", "ES", "MGC", "GC", "SIL", "SI"],
+}
+FUTURES = {
+    # Illustrative contract multipliers and simulated initial margins.
+    # Margin values are placeholders, NOT current broker/exchange requirements.
+    "MNQ": {"name": "Micro E-mini Nasdaq-100", "multiplier": 2.0, "margin": 2000.0, "unit": "$/index point"},
+    "NQ":  {"name": "E-mini Nasdaq-100", "multiplier": 20.0, "margin": 20000.0, "unit": "$/index point"},
+    "MES": {"name": "Micro E-mini S&P 500", "multiplier": 5.0, "margin": 1500.0, "unit": "$/index point"},
+    "ES":  {"name": "E-mini S&P 500", "multiplier": 50.0, "margin": 15000.0, "unit": "$/index point"},
+    "MGC": {"name": "Micro Gold", "multiplier": 10.0, "margin": 1500.0, "unit": "$/1.00 gold move"},
+    "GC":  {"name": "Gold", "multiplier": 100.0, "margin": 15000.0, "unit": "$/1.00 gold move"},
+    "SIL": {"name": "Micro Silver", "multiplier": 1000.0, "margin": 3000.0, "unit": "$/1.00 silver move"},
+    "SI":  {"name": "Silver", "multiplier": 5000.0, "margin": 15000.0, "unit": "$/1.00 silver move"},
 }
 BASES = {
     "AAPL": 190.0, "MSFT": 420.0, "NVDA": 135.0, "TSLA": 250.0, "SPY": 550.0,
     "BTC-USD": 68000.0, "ETH-USD": 3500.0, "SOL-USD": 155.0, "XRP-USD": 0.55,
     "EUR/USD": 1.08, "GBP/USD": 1.27, "USD/JPY": 150.0, "AUD/USD": 0.66,
+    "MNQ": 21000.0, "NQ": 21000.0, "MES": 6000.0, "ES": 6000.0,
+    "MGC": 2700.0, "GC": 2700.0, "SIL": 32.0, "SI": 32.0,
 }
 PAPER = {"cash": 10000.0, "positions": {}, "trades": []}
 
@@ -163,7 +178,8 @@ def home():
 
 @app.get("/api/config")
 def config():
-    return {"watchlists": WATCHLISTS, "intervals": ["1m", "5m", "15m", "1h"], "data_mode": "SIMULATED"}
+    return {"watchlists": WATCHLISTS, "intervals": ["1m", "5m", "15m", "1h"],
+            "futures": FUTURES, "data_mode": "SIMULATED"}
 
 
 @app.get("/api/market")
@@ -188,6 +204,34 @@ def backtest(asset_class: str = "stocks", symbol: str = "AAPL", interval: str = 
         raise HTTPException(400, "Symbol does not belong to selected asset class")
     candles = get_candles(symbol, interval, 500)
     ind = calculate_indicators(candles)
+    if asset_class == "futures":
+        spec = FUTURES[symbol]
+        cash, qty, entry = initial_cash, 0.0, 0.0
+        trades = []
+        for i in range(30, len(candles)):
+            close = candles[i]["close"]
+            e9, e21, rv, mh = ind["ema9"][i], ind["ema21"][i], ind["rsi14"][i], ind["macd_hist"][i]
+            action = "HOLD"
+            if None not in (e9, e21, rv, mh):
+                if e9 > e21 and 50 < rv < 70 and mh > 0: action = "BUY"
+                elif e9 < e21 and 30 < rv < 50 and mh < 0: action = "SELL"
+            if action == "BUY" and qty == 0:
+                entry = close
+                qty = 1
+                trades.append({"side": "BUY", "price": close, "time": candles[i]["time"]})
+            elif action == "SELL" and qty > 0:
+                pnl = (close - entry) * spec["multiplier"] * qty
+                cash += pnl
+                trades.append({"side": "SELL", "price": close, "time": candles[i]["time"], "pnl": round(pnl, 2)})
+                qty, entry = 0.0, 0.0
+        unrealized = (candles[-1]["close"] - entry) * spec["multiplier"] * qty if qty else 0.0
+        final_value = cash + unrealized
+        return {"symbol": symbol, "initial_cash": initial_cash, "final_equity": round(final_value, 2),
+                "return_pct": round((final_value / initial_cash - 1) * 100, 2),
+                "closed_trades": sum(1 for t in trades if t["side"] == "SELL"),
+                "trade_events": trades, "fee_bps": fee_bps, "slippage_bps": slippage_bps,
+                "data_mode": "SIMULATED",
+                "note": f"Illustrative one-contract {symbol} backtest on generated data; simplified P/L, no intraday margin or realistic fills."}
     cash, qty, entry = initial_cash, 0.0, 0.0
     trades, equity = [], []
     for i in range(30, len(candles)):
@@ -222,45 +266,128 @@ def backtest(asset_class: str = "stocks", symbol: str = "AAPL", interval: str = 
 
 @app.post("/api/paper/order")
 def paper_order(order: PaperOrder):
-    if order.symbol not in BASES:
-        raise HTTPException(404, "Unknown symbol")
-    side = order.side.upper()
-    if side not in ["BUY", "SELL"]:
-        raise HTTPException(400, "Side must be BUY or SELL")
-    price = get_candles(order.symbol, "5m", 2)[-1]["close"]
+    symbol = order.symbol.strip().upper()
+    side = order.side.strip().upper()
+    if symbol not in BASES:
+        raise HTTPException(400, "Choose a supported symbol.")
+    if side not in ("BUY", "SELL"):
+        raise HTTPException(400, "Choose BUY or SELL.")
     qty = float(order.quantity)
-    if side == "BUY":
-        cost = qty * price
-        if cost > PAPER["cash"]:
-            raise HTTPException(400, "Insufficient paper cash")
-        pos = PAPER["positions"].get(order.symbol, {"quantity": 0.0, "average_price": 0.0})
-        new_qty = pos["quantity"] + qty
-        pos["average_price"] = ((pos["quantity"] * pos["average_price"]) + cost) / new_qty
-        pos["quantity"] = new_qty
-        PAPER["positions"][order.symbol] = pos
-        PAPER["cash"] -= cost
+    if not math.isfinite(qty) or qty <= 0:
+        raise HTTPException(400, "Quantity must be a positive number.")
+
+    price = get_candles(symbol, "5m", 240)[-1]["close"]
+    if not math.isfinite(price) or price <= 0:
+        raise HTTPException(500, "Could not calculate a valid reference price.")
+
+    if symbol in FUTURES:
+        if not qty.is_integer():
+            raise HTTPException(400, "Futures quantity must be a whole number of contracts.")
+        spec = FUTURES[symbol]
+        signed_delta = qty if side == "BUY" else -qty
+        pos = PAPER["positions"].get(symbol, {
+            "quantity": 0.0, "average_price": 0.0, "margin_used": 0.0
+        })
+        old_qty = float(pos["quantity"])
+        new_qty = old_qty + signed_delta
+        realized = 0.0
+
+        # If an order offsets an existing position, close that portion first.
+        if old_qty != 0 and old_qty * signed_delta < 0:
+            close_qty = min(abs(old_qty), abs(signed_delta))
+            realized = (1 if old_qty > 0 else -1) * (price - pos["average_price"]) * spec["multiplier"] * close_qty
+            released_margin = pos["margin_used"] * (close_qty / abs(old_qty))
+            PAPER["cash"] += released_margin + realized
+            pos["margin_used"] -= released_margin
+            remaining_old = old_qty + (close_qty if old_qty < 0 else -close_qty)
+            remaining_delta = signed_delta + (close_qty if signed_delta < 0 else -close_qty)
+            if abs(remaining_old) < 1e-10:
+                remaining_old = 0.0
+            if abs(remaining_delta) < 1e-10:
+                remaining_delta = 0.0
+            old_qty = remaining_old
+            signed_delta = remaining_delta
+            pos["quantity"] = old_qty
+
+        # Any remaining delta opens/adds to a position.
+        if abs(signed_delta) > 1e-10:
+            if old_qty != 0 and old_qty * signed_delta > 0:
+                combined = abs(old_qty) + abs(signed_delta)
+                pos["average_price"] = (
+                    abs(old_qty) * pos["average_price"] + abs(signed_delta) * price
+                ) / combined
+            else:
+                pos["average_price"] = price
+            required_margin = abs(signed_delta) * spec["margin"]
+            if required_margin > PAPER["cash"] + 1e-8:
+                raise HTTPException(
+                    400,
+                    f"Insufficient paper cash for {symbol}: estimated simulated margin "
+                    f"is ${required_margin:,.2f}; available cash is ${PAPER['cash']:,.2f}. "
+                    f"Try a micro contract or reduce contract quantity."
+                )
+            PAPER["cash"] -= required_margin
+            pos["margin_used"] = pos.get("margin_used", 0.0) + required_margin
+            pos["quantity"] = old_qty + signed_delta
+
+        if abs(pos["quantity"]) < 1e-10:
+            PAPER["positions"].pop(symbol, None)
+        else:
+            PAPER["positions"][symbol] = pos
+        trade = {
+            "symbol": symbol, "side": side, "quantity": qty, "price": price,
+            "time": datetime.now(timezone.utc).isoformat(),
+            "realized_pnl": round(realized, 2), "asset_type": "FUTURES"
+        }
     else:
-        pos = PAPER["positions"].get(order.symbol)
-        if not pos or pos["quantity"] < qty:
-            raise HTTPException(400, "Insufficient paper position to sell")
-        PAPER["cash"] += qty * price
-        pos["quantity"] -= qty
-        if pos["quantity"] <= 1e-10:
-            del PAPER["positions"][order.symbol]
-    trade = {"symbol": order.symbol, "side": side, "quantity": qty, "price": price,
-             "time": datetime.now(timezone.utc).isoformat()}
+        pos = PAPER["positions"].get(symbol, {"quantity": 0.0, "average_price": 0.0})
+        if side == "BUY":
+            cost = qty * price
+            if cost > PAPER["cash"] + 1e-8:
+                raise HTTPException(400, f"Insufficient paper cash: BUY costs ${cost:,.2f}; available ${PAPER['cash']:,.2f}.")
+            new_qty = pos["quantity"] + qty
+            pos["average_price"] = ((pos["quantity"] * pos["average_price"]) + cost) / new_qty
+            pos["quantity"] = new_qty
+            PAPER["positions"][symbol] = pos
+            PAPER["cash"] -= cost
+        else:
+            if pos["quantity"] + 1e-10 < qty:
+                raise HTTPException(400, f"Insufficient {symbol} position: you own {pos['quantity']:.8f} units and requested {qty:.8f}.")
+            PAPER["cash"] += qty * price
+            pos["quantity"] -= qty
+            if pos["quantity"] <= 1e-10:
+                PAPER["positions"].pop(symbol, None)
+            else:
+                PAPER["positions"][symbol] = pos
+        trade = {"symbol": symbol, "side": side, "quantity": qty, "price": price,
+                 "time": datetime.now(timezone.utc).isoformat(), "asset_type": "SPOT"}
     PAPER["trades"].insert(0, trade)
     return {"trade": trade, "portfolio": portfolio()}
 
 
 def portfolio():
     market_values = {}
+    futures_equity_adjustment = 0.0
     for symbol, pos in PAPER["positions"].items():
-        px = get_candles(symbol, "5m", 2)[-1]["close"]
-        market_values[symbol] = {"quantity": pos["quantity"], "average_price": pos["average_price"],
-                                 "last_price": px, "market_value": pos["quantity"] * px,
-                                 "unrealized_pnl": pos["quantity"] * (px - pos["average_price"])}
-    total = PAPER["cash"] + sum(v["market_value"] for v in market_values.values())
+        px = get_candles(symbol, "5m", 240)[-1]["close"]
+        if symbol in FUTURES:
+            spec = FUTURES[symbol]
+            unrealized = pos["quantity"] * (px - pos["average_price"]) * spec["multiplier"]
+            market_values[symbol] = {
+                "quantity": pos["quantity"], "average_price": pos["average_price"],
+                "last_price": px, "market_value": pos["margin_used"],
+                "margin_used": pos["margin_used"], "unrealized_pnl": unrealized,
+                "contract_name": spec["name"], "multiplier": spec["multiplier"],
+                "unit": spec["unit"], "asset_type": "FUTURES"
+            }
+            futures_equity_adjustment += pos["margin_used"] + unrealized
+        else:
+            market_values[symbol] = {"quantity": pos["quantity"], "average_price": pos["average_price"],
+                                     "last_price": px, "market_value": pos["quantity"] * px,
+                                     "unrealized_pnl": pos["quantity"] * (px - pos["average_price"]),
+                                     "asset_type": "SPOT"}
+    spot_value = sum(v["market_value"] for s, v in market_values.items() if s not in FUTURES)
+    total = PAPER["cash"] + spot_value + futures_equity_adjustment
     return {"cash": round(PAPER["cash"], 2), "positions": market_values,
             "total_equity": round(total, 2), "trades": PAPER["trades"][:30],
             "mode": "PAPER ONLY — in-memory"}
@@ -278,10 +405,20 @@ def reset_paper():
 
 
 @app.get("/api/risk")
-def risk(equity: float = 10000, risk_pct: float = 0.5, entry: float = 100, stop: float = 98):
+def risk(equity: float = 10000, risk_pct: float = 0.5, entry: float = 100,
+         stop: float = 98, symbol: str = ""):
     if equity <= 0 or not 0 < risk_pct <= 2 or entry <= 0 or stop <= 0 or entry == stop:
         raise HTTPException(400, "Use positive equity/prices, risk 0–2%, and different entry/stop prices.")
     risk_budget = equity * risk_pct / 100
+    if symbol in FUTURES:
+        spec = FUTURES[symbol]
+        risk_per_contract = abs(entry - stop) * spec["multiplier"]
+        contracts = math.floor(risk_budget / risk_per_contract)
+        return {"risk_budget": round(risk_budget, 2), "quantity": contracts,
+                "notional": round(contracts * entry * spec["multiplier"], 2),
+                "risk_per_contract": round(risk_per_contract, 2),
+                "risk_pct": risk_pct, "symbol": symbol,
+                "note": f"{symbol}: ${risk_per_contract:,.2f} risk per contract at this stop distance; whole-contract sizing only. Check actual broker margin and tick value."}
     qty = risk_budget / abs(entry - stop)
     return {"risk_budget": round(risk_budget, 2), "quantity": round(qty, 6),
             "notional": round(qty * entry, 2), "risk_pct": risk_pct,
