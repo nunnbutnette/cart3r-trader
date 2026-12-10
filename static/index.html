@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CART3R.TRADER</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><div class="mark">C</div><div><h1>CART3R<span>.TRADER</span></h1><small>PERSONAL MARKET INTELLIGENCE</small></div></div>
+    <div class="top-right"><span class="pulse"></span> SYSTEM ONLINE <span class="version">MVP 0.1</span></div>
+  </header>
+  <div class="warning"><b>SIMULATED DATA</b> — Prices and signals are generated for demonstration. This app is paper-trading only; it is not connected to a broker.</div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="terminal">Terminal</button><button class="tab" data-tab="backtest">Backtest</button><button class="tab" data-tab="paper">Paper portfolio</button><button class="tab" data-tab="risk">Risk calculator</button>
+  </nav>
+  <main>
+    <section id="terminal" class="page active">
+      <div class="section-head"><div><p class="eyebrow">MARKET SCANNER / 01</p><h2>Trading terminal</h2></div><div class="controls">
+        <select id="asset"><option value="stocks">Stocks</option><option value="crypto">Crypto</option><option value="forex">Forex</option></select>
+        <select id="symbol"></select><select id="interval"><option>1m</option><option selected>5m</option><option>15m</option><option>1h</option></select>
+      </div></div>
+      <div class="grid metrics">
+        <div class="panel metric"><label>LAST PRICE</label><strong id="price">—</strong><small id="market-label">SIMULATED MARKET</small></div>
+        <div class="panel metric"><label>STRATEGY SIGNAL</label><strong id="signal" class="neutral">HOLD</strong><small id="signal-sub">Waiting for analysis</small></div>
+        <div class="panel metric"><label>RSI (14)</label><strong id="rsi">—</strong><small>Momentum oscillator</small></div>
+        <div class="panel metric"><label>ATR (14)</label><strong id="atr">—</strong><small>Volatility estimate</small></div>
+      </div>
+      <div class="grid chart-layout">
+        <div class="panel chart-panel"><div class="panel-title"><div><label>PRICE ACTION</label><h3 id="chart-title">AAPL · 5m</h3></div><span class="tag">OHLC</span></div><canvas id="chart" height="280"></canvas><div class="legend"><span><i class="dot red"></i> Price</span><span><i class="dot gray"></i> EMA 9 / EMA 21</span></div></div>
+        <div class="panel signal-panel"><label>DECISION ENGINE</label><h3 id="decision" class="neutral">HOLD</h3><p class="muted" id="rule-text">Rule-based signal; not a forecast.</p><div class="levels"><div><small>Illustrative stop</small><b id="stop">—</b></div><div><small>Illustrative target</small><b id="target">—</b></div></div><h4>Why this signal?</h4><ul id="reasons"></ul></div>
+      </div>
+      <div class="panel indicators"><div class="panel-title"><div><label>INDICATOR SNAPSHOT</label><h3>Strategy inputs</h3></div></div><div class="indicator-grid"><div><small>EMA 9</small><b id="ema9">—</b></div><div><small>EMA 21</small><b id="ema21">—</b></div><div><small>MACD</small><b id="macd">—</b></div><div><small>MACD SIGNAL</small><b id="macds">—</b></div><div><small>MACD HISTOGRAM</small><b id="mach">—</b></div></div></div>
+    </section>
+    <section id="backtest" class="page">
+      <div class="section-head"><div><p class="eyebrow">STRATEGY RESEARCH / 02</p><h2>Historical backtest</h2></div><button class="primary" id="run-backtest">Run backtest</button></div>
+      <div class="panel"><p class="muted">Tests the same transparent EMA/RSI/MACD rules against 500 generated candles. Fees and slippage are included as configurable assumptions.</p><div class="controls"><label>Fee (bps)<input id="fee" type="number" value="5" min="0" step="1"></label><label>Slippage (bps)<input id="slippage" type="number" value="2" min="0" step="1"></label></div><div class="grid metrics"><div class="metric"><label>FINAL EQUITY</label><strong id="bt-equity">—</strong></div><div class="metric"><label>RETURN</label><strong id="bt-return">—</strong></div><div class="metric"><label>CLOSED TRADES</label><strong id="bt-trades">—</strong></div></div><p id="bt-note" class="muted"></p></div>
+    </section>
+    <section id="paper" class="page">
+      <div class="section-head"><div><p class="eyebrow">SIMULATED EXECUTION / 03</p><h2>Paper portfolio</h2></div><button class="quiet" id="reset-paper">Reset account</button></div>
+      <div class="grid metrics"><div class="panel metric"><label>PAPER EQUITY</label><strong id="paper-equity">$10,000.00</strong></div><div class="panel metric"><label>AVAILABLE CASH</label><strong id="paper-cash">$10,000.00</strong></div></div>
+      <div class="grid paper-layout"><div class="panel"><label>PLACE PAPER ORDER</label><h3>Simulated order ticket</h3><div class="order-form"><label>Symbol<select id="order-symbol"></select></label><label>Side<select id="order-side"><option>BUY</option><option>SELL</option></select></label><label>Quantity<input id="order-qty" type="number" value="1" min="0.000001" step="any"></label><button class="primary" id="place-order">Submit paper order</button></div><p class="muted">Orders are filled at the app's generated reference price. This is not a realistic execution simulator.</p></div><div class="panel"><label>OPEN POSITIONS</label><div id="positions" class="muted">No positions yet.</div></div></div>
+      <div class="panel"><label>RECENT PAPER TRADES</label><div class="table-wrap"><table><thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th></tr></thead><tbody id="trades"></tbody></table></div></div>
+    </section>
+    <section id="risk" class="page">
+      <div class="section-head"><div><p class="eyebrow">CAPITAL PROTECTION / 04</p><h2>Position risk calculator</h2></div></div>
+      <div class="panel risk-form"><p class="muted">Calculates a theoretical position size from a fixed risk budget and stop distance. It does not choose a trade for you.</p><div class="controls"><label>Account equity ($)<input id="equity" type="number" value="10000" min="1"></label><label>Risk per trade (%)<input id="risk-pct" type="number" value="0.5" min="0.01" max="2" step="0.05"></label><label>Entry price ($)<input id="entry" type="number" value="100" min="0.000001" step="any"></label><label>Stop price ($)<input id="stop-price" type="number" value="98" min="0.000001" step="any"></label></div><button class="primary" id="calc-risk">Calculate position size</button><div class="risk-output"><div><small>MAX PLANNED LOSS</small><b id="risk-budget">—</b></div><div><small>POSITION QUANTITY</small><b id="risk-qty">—</b></div><div><small>POSITION NOTIONAL</small><b id="risk-notional">—</b></div></div><p id="risk-note" class="muted"></p></div>
+    </section>
+  </main>
+  <footer><span>CART3R.TRADER · BUILD 001</span><span>EDUCATIONAL RESEARCH TOOL · PAPER ONLY</span></footer>
+</div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body></html>
